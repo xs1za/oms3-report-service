@@ -13,6 +13,12 @@
 - Отмена задачи отчета.
 - Публикация события `report.requested` в Kafka.
 
+## Текущая реализация
+
+- OMS3 хранит ReportTask в PostgreSQL; повторный Idempotency-Key возвращает ту же задачу.
+- Реальный XLSX строится только для reportType=shifts. Задача запускается в потоке приложения, файл хранится локально 30 дней.
+- Для других reportType сервис имитирует статус и ссылку, но не создает файл. shifts с CSV/PDF отклоняется. Bearer token через OMS1 пока не проверяется.
+
 ## Ресурс задачи отчета
 
 `ReportTask` - ресурс, представляющий одну задачу асинхронного формирования отчета и ее жизненный цикл.
@@ -57,26 +63,13 @@ GET /health
 
 ```http
 POST /api/v1/report-tasks
-Authorization: Bearer <token>
 Content-Type: application/json
 Idempotency-Key: <uuid>
 ```
 
-Тело запроса:
+Реальный отчет сейчас поддерживает только shifts/XLSX. Для других reportType возвращается прототипный результат.
 
-```json
-{
-  "reportType": "orders",
-  "filter": {
-    "createdFrom": "2026-09-01",
-    "createdTo": "2026-09-12",
-    "status": ["completed"]
-  },
-  "format": "xlsx"
-}
-```
-
-Для отчета по сменам используется `reportType=shifts`:
+Тело запроса для reportType=shifts:
 
 ```json
 {
@@ -120,7 +113,6 @@ Content-Type: application/json
 
 ```http
 GET /api/v1/report-tasks/{taskId}
-Authorization: Bearer <token>
 ```
 
 Пример `running`:
@@ -136,6 +128,8 @@ Authorization: Bearer <token>
 ```
 
 Пример `completed`:
+
+Для reportType помимо shifts это симуляция; файл не создается.
 
 ```json
 {
@@ -170,7 +164,6 @@ Authorization: Bearer <token>
 
 ```http
 GET /api/v1/report-tasks/{taskId}/download
-Authorization: Bearer <token>
 ```
 
 Ответ:
@@ -194,7 +187,6 @@ application/vnd.openxmlformats-officedocument.spreadsheetml.sheet
 
 ```http
 DELETE /api/v1/report-tasks/{taskId}
-Authorization: Bearer <token>
 ```
 
 Успешный ответ:
@@ -232,6 +224,7 @@ POST /admin/problem-events/{problemEventId}/dlq
 | Переменная | Значение по умолчанию | Назначение |
 | --- | --- | --- |
 | `SERVICE_NAME` | `OMS3` | Имя сервиса |
+| `DATABASE_URL` | postgresql://oms3:oms3@oms3-postgres:5432/oms3 | PostgreSQL для задач отчетов |
 | `KAFKA_BOOTSTRAP_SERVERS` | `kafka.oms.svc.cluster.local:9092` | Kafka bootstrap servers |
 | `KAFKA_SHIFT_STATUS_GROUP_ID` | `oms3.shift-status-cache` | Consumer group для `operations.shift.status_changed` |
 | `RABBITMQ_URL` | `amqp://oms:oms@rabbitmq.oms.svc.cluster.local:5672/%2F` | RabbitMQ connection URL |
