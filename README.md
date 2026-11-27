@@ -1,4 +1,4 @@
-# OMS3 Report Service
+# OMS3 report service
 
 `OMS3` - микросервис асинхронного построения отчетов. Сервис создает ресурс задачи формирования отчета (`ReportTask`), позволяет проверять ее состояние, отменять задачу и получать ссылку на результат после завершения.
 
@@ -256,7 +256,8 @@ http://localhost:8003/docs
 Это Swagger только текущего сервиса OMS3. Общая Swagger UI страница для единой спецификации `platform/contracts/openapi_oms_microservices.json` запускается отдельно из корня проекта и открывается без `/docs`:
 
 ```powershell
-docker run --rm `
+docker rm -f oms-swagger-ui 2>$null
+docker run -d --rm `
   --name oms-swagger-ui `
   -p 8088:8080 `
   -e SWAGGER_JSON=/spec/platform/contracts/openapi_oms_microservices.json `
@@ -268,7 +269,7 @@ docker run --rm `
 http://localhost:8088
 ```
 
-Через Ingress сервис доступен без port-forward. Встроенный Swagger UI OMS3:
+Через Gateway сервис доступен без port-forward. Встроенный Swagger UI OMS3:
 
 ```text
 http://oms.local/oms3/docs
