@@ -3,12 +3,29 @@ import sys
 
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] %(message)s"
 EXTRA_FIELDS = (
+    "service",
     "event_id",
     "correlation_id",
     "shift_id",
     "problem_event_id",
     "error_code",
     "consumer_service",
+    "audit_id",
+    "outbox_id",
+    "action_id",
+    "trace_id",
+    "action",
+    "from_status",
+    "to_status",
+    "result",
+    "comment_length",
+    "processing_generation",
+    "worker_id",
+    "attempt_count",
+    "queue",
+    "routing_key",
+    "entity",
+    "duration_ms",
 )
 
 
