@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     problem_event_metrics_port: int = 9101
     oms_audit_topic: str = "oms.audit.v1"
     oms5_internal_base_url: str = "http://oms5.oms.svc.cluster.local"
+    oms5_internal_service_secret: str = ""
     database_url: str = "postgresql://oms3:oms3@oms3-postgres:5432/oms3"
     report_storage_dir: str = "/data/reports"
     report_worker_lease_seconds: int = 300
