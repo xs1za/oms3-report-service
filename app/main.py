@@ -7,7 +7,7 @@ from threading import Thread
 from typing import Annotated, Literal
 from urllib.error import URLError
 from urllib.parse import urlencode
-from urllib.request import urlopen
+from urllib.request import Request as UrlRequest, urlopen
 from uuid import uuid4
 from xml.sax.saxutils import escape
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -18,6 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.auth import verify_user_token
 from app.healthcheck.router import router as healthcheck_router
 from app.kafka import consume_events, publish_event
 from app.logging_config import configure_logging
@@ -213,8 +214,11 @@ def report_storage_dir() -> Path:
 def fetch_shifts_from_oms5(starts_at_from: datetime, starts_at_to: datetime) -> list[dict]:
     query = urlencode({"startsAtFrom": utc_iso(starts_at_from), "startsAtTo": utc_iso(starts_at_to)})
     url = f"{settings.oms5_internal_base_url.rstrip('/')}/internal/shifts?{query}"
+    headers = {}
+    if settings.oms5_internal_service_secret:
+        headers["X-Service-Token"] = settings.oms5_internal_service_secret
     try:
-        with urlopen(url, timeout=10) as response:
+        with urlopen(UrlRequest(url, headers=headers), timeout=10) as response:
             return json.loads(response.read().decode("utf-8"))
     except (OSError, URLError, json.JSONDecodeError) as exc:
         raise RuntimeError("Failed to fetch shifts from OMS5") from exc
@@ -466,7 +470,12 @@ def dlq_problem_event(
 
 def serialize_task(task: dict) -> dict:
     internal = {"idempotencyKey", "workerId", "leaseUntil"}
-    return {key: value for key, value in task.items() if key not in internal and key != "parameters"} | {"parameters": task["parameters"]}
+    payload = {key: value for key, value in task.items() if key not in internal and key != "parameters"}
+    result = payload.get("result")
+    if isinstance(result, dict):
+        payload["result"] = {key: value for key, value in result.items() if key != "filePath"}
+    payload["parameters"] = task["parameters"]
+    return payload
 
 
 def refresh_task_status(task: dict) -> dict:
@@ -503,7 +512,12 @@ def refresh_task_status(task: dict) -> dict:
 
 
 @app.post("/api/v1/report-tasks", status_code=status.HTTP_202_ACCEPTED)
-def start_report_generation(payload: ReportTaskCreate, response: Response, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")) -> dict:
+def start_report_generation(
+    payload: ReportTaskCreate,
+    response: Response,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+    _principal: dict = Depends(verify_user_token),
+) -> dict:
     if not isinstance(idempotency_key, str):
         idempotency_key = None
     starts_at_from, starts_at_to = validate_shifts_report_request(payload)
@@ -542,7 +556,11 @@ def start_report_generation(payload: ReportTaskCreate, response: Response, idemp
 
 
 @app.get("/api/v1/report-tasks/{task_id}")
-def get_report_task_status(task_id: str, response: Response) -> dict:
+def get_report_task_status(
+    task_id: str,
+    response: Response,
+    _principal: dict = Depends(verify_user_token),
+) -> dict:
     task = report_task_storage.get(task_id)
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report task not found")
@@ -553,7 +571,7 @@ def get_report_task_status(task_id: str, response: Response) -> dict:
 
 
 @app.get("/api/v1/report-tasks/{task_id}/download")
-def download_report(task_id: str):
+def download_report(task_id: str, _principal: dict = Depends(verify_user_token)):
     task = report_task_storage.get(task_id)
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report task not found")
@@ -572,7 +590,7 @@ def download_report(task_id: str):
 
 
 @app.delete("/api/v1/report-tasks/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
-def cancel_report_task(task_id: str) -> Response:
+def cancel_report_task(task_id: str, _principal: dict = Depends(verify_user_token)) -> Response:
     task = report_task_storage.get(task_id)
     if task is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report task not found")
@@ -590,10 +608,18 @@ def cancel_report_task(task_id: str) -> Response:
 
 
 @app.post("/reports", status_code=status.HTTP_202_ACCEPTED)
-def request_report_legacy(payload: ReportTaskCreate, response: Response) -> dict:
-    return start_report_generation(payload, response)
+def request_report_legacy(
+    payload: ReportTaskCreate,
+    response: Response,
+    principal: dict = Depends(verify_user_token),
+) -> dict:
+    return start_report_generation(payload, response, None, principal)
 
 
 @app.get("/reports/{task_id}")
-def get_report_legacy(task_id: str, response: Response) -> dict:
-    return get_report_task_status(task_id, response)
+def get_report_legacy(
+    task_id: str,
+    response: Response,
+    principal: dict = Depends(verify_user_token),
+) -> dict:
+    return get_report_task_status(task_id, response, principal)

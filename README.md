@@ -17,7 +17,7 @@
 
 - OMS3 хранит ReportTask в PostgreSQL; повторный Idempotency-Key возвращает ту же задачу.
 - Реальный XLSX строится только для reportType=shifts. Задача запускается в потоке приложения, файл хранится локально 30 дней.
-- Для других reportType сервис имитирует статус и ссылку, но не создает файл. shifts с CSV/PDF отклоняется. Bearer token через OMS1 пока не проверяется.
+- Для других reportType сервис имитирует статус и ссылку, но не создает файл. shifts с CSV/PDF отклоняется. Все report endpoints требуют Bearer token пользователя и проверяют его через OMS1 `/auth/verify`.
 
 ## Ресурс задачи отчета
 
@@ -236,6 +236,7 @@ POST /admin/problem-events/{problemEventId}/dlq
 | `PROBLEM_EVENTS_REPROCESS_QUEUE` | `problem-events.reprocess` | Очередь автоматической повторной обработки |
 | `PROBLEM_EVENTS_MANUAL_REPROCESS_QUEUE` | `problem-events.reprocess.manual` | Очередь ручной повторной обработки |
 | `OMS5_INTERNAL_BASE_URL` | `http://oms5.oms.svc.cluster.local` | Base URL OMS5 для internal API смен |
+| `OMS5_INTERNAL_SERVICE_SECRET` | _нет_ | Общий секрет для `X-Service-Token` при вызове OMS5 `/internal/shifts` |
 | `REPORT_STORAGE_DIR` | `/tmp/oms3-reports` | Локальная директория хранения сформированных report-файлов |
 
 ## Локальный запуск
