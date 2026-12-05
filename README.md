@@ -17,7 +17,7 @@
 
 - OMS3 хранит ReportTask в PostgreSQL; повторный Idempotency-Key возвращает ту же задачу.
 - Реальный XLSX строится только для reportType=shifts. Задача запускается в потоке приложения, файл хранится локально 30 дней.
-- Для других reportType сервис имитирует статус и ссылку, но не создает файл. shifts с CSV/PDF отклоняется. Все report endpoints требуют Bearer token пользователя и проверяют его через OMS1 `/auth/verify`.
+- Для других reportType сервис имитирует статус и ссылку, но не создает файл. shifts с CSV/PDF отклоняется. Все report endpoints требуют Bearer token пользователя; подпись RS256 и claims проверяются локально по кэшированному JWKS OMS1, без вызова `/auth/verify` на каждом запросе.
 
 ## Ресурс задачи отчета
 
@@ -52,6 +52,8 @@
 - confluent-kafka
 
 ## API
+
+Публичный контракт OMS3 находится в `api/openapi.yaml`. Gateway публикует report tasks как `/v1/report-tasks`, а problem events как `/v1/reports/problem-events`. Внутренние backend paths сервиса сохраняют prefix `/api/v1` и `/admin`; Gateway переписывает входящий request path.
 
 ### Health check
 
@@ -95,7 +97,7 @@ Idempotency-Key: <uuid>
 
 ```http
 HTTP/1.1 202 Accepted
-Location: /api/v1/report-tasks/tsk_123
+Location: /v1/report-tasks/tsk_123
 Retry-After: 5
 Content-Type: application/json
 ```
@@ -104,10 +106,12 @@ Content-Type: application/json
 {
   "taskId": "tsk_123",
   "status": "queued",
-  "statusUrl": "/api/v1/report-tasks/tsk_123",
+  "statusUrl": "/v1/report-tasks/tsk_123",
   "createdAt": "2026-09-12T03:50:00Z"
 }
 ```
+
+`statusUrl`, `downloadUrl` и `Location` всегда относительные и используют public prefix `/v1/report-tasks`. Внутренний backend prefix `/api/v1` и hostname OMS3 в ответы не попадают.
 
 ### Получить статус задачи
 
@@ -138,7 +142,7 @@ GET /api/v1/report-tasks/{taskId}
   "progress": 100,
   "result": {
     "fileName": "orders-2026-09-12.xlsx",
-    "downloadUrl": "/api/v1/report-tasks/tsk_123/download",
+    "downloadUrl": "/v1/report-tasks/tsk_123/download",
     "expiresAt": "2026-09-12T04:50:00Z"
   }
 }
@@ -153,7 +157,7 @@ GET /api/v1/report-tasks/{taskId}
   "progress": 100,
   "result": {
     "fileName": "shifts-tsk_123-20261001-20261031.xlsx",
-    "downloadUrl": "/api/v1/report-tasks/tsk_123/download",
+    "downloadUrl": "/v1/report-tasks/tsk_123/download",
     "expiresAt": "2026-11-30T12:00:00Z",
     "sizeBytes": 4096
   }
@@ -208,7 +212,14 @@ Consumer:
 
 ## Problem events API
 
-Для доступа требуется заголовок `X-Operational-Role: operations`.
+Доступ к ops API зависит от `OPS_AUTH_MODE`:
+
+- `local_header` разрешён только при `APP_ENV=local` и требует заголовок `X-Operational-Role: operations`. Actor записывается как `operations`.
+- `oms1_jwt` требует Bearer JWT с ролью `manager`, `supervisor` или `administrator`. Actor берётся из claims: `actor_id=uid`, `actor_name=sub`.
+
+При `APP_ENV`, отличном от `local`, запуск с `OPS_AUTH_MODE=local_header` завершается configuration error.
+
+Внутренние backend paths:
 
 ```http
 GET /admin/problem-events
@@ -219,11 +230,21 @@ POST /admin/problem-events/{problemEventId}/manual-review
 POST /admin/problem-events/{problemEventId}/dlq
 ```
 
+Публичный ops contract использует `/v1/reports/problem-events`.
+
 ## Переменные окружения
 
 | Переменная | Значение по умолчанию | Назначение |
 | --- | --- | --- |
 | `SERVICE_NAME` | `OMS3` | Имя сервиса |
+| `APP_ENV` | `production` | Окружение; `local` разрешает `local_header` |
+| `OPS_AUTH_MODE` | `oms1_jwt` | Режим авторизации ops API: `oms1_jwt` или `local_header` |
+| `OMS1_AUTH_BASE_URL` | `http://oms1.oms.svc.cluster.local` | Base URL OMS1 для JWKS |
+| `OMS1_JWKS_URL` | `<OMS1_AUTH_BASE_URL>/.well-known/jwks.json` | JWKS endpoint OMS1 |
+| `JWKS_CACHE_TTL_SECONDS` | `300` | TTL кэша публичных ключей |
+| `JWKS_FETCH_TIMEOUT_SECONDS` | `5` | Timeout загрузки JWKS |
+| `JWT_ISSUER` | `urn:it-spectr:oms1` | Ожидаемый issuer user JWT |
+| `JWT_AUDIENCE` | `oms-api` | Ожидаемая audience user JWT |
 | `DATABASE_URL` | postgresql://oms3:oms3@oms3-postgres:5432/oms3 | PostgreSQL для задач отчетов |
 | `KAFKA_BOOTSTRAP_SERVERS` | `kafka.oms.svc.cluster.local:9092` | Kafka bootstrap servers |
 | `KAFKA_SHIFT_STATUS_GROUP_ID` | `oms3.shift-status-cache` | Consumer group для `operations.shift.status_changed` |
@@ -245,8 +266,13 @@ POST /admin/problem-events/{problemEventId}/dlq
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+set APP_ENV=local
+set OPS_AUTH_MODE=local_header
+set OMS1_AUTH_BASE_URL=http://localhost:8001
 uvicorn app.main:app --reload --host 0.0.0.0 --port 8003
 ```
+
+Для локальной проверки ops API без JWT используйте `APP_ENV=local` и `OPS_AUTH_MODE=local_header`. Report API всё равно проверяет user JWT по JWKS OMS1.
 
 Встроенный Swagger UI FastAPI для OMS3:
 

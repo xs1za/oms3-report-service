@@ -4,10 +4,18 @@ from pydantic_settings import BaseSettings
 class Settings(BaseSettings):
     service_name: str = "OMS3"
     root_path: str = ""
+    app_env: str = "production"
+    ops_auth_mode: str = "oms1_jwt"
     kafka_bootstrap_servers: str = "kafka.oms.svc.cluster.local:9092"
     kafka_shift_status_group_id: str = "oms3.shift-status-cache"
     rabbitmq_url: str = "amqp://oms:oms@rabbitmq.oms.svc.cluster.local:5672/%2F"
     oms1_auth_base_url: str = "http://oms1.oms.svc.cluster.local"
+    oms1_jwks_url: str = ""
+    jwt_issuer: str = "urn:it-spectr:oms1"
+    jwt_audience: str = "oms-api"
+    jwks_cache_ttl_seconds: int = 300
+    jwks_fetch_timeout_seconds: float = 5.0
+    jwt_leeway_seconds: int = 30
     service_client_id: str = "OMS3"
     service_client_secret: str = ""
     problem_events_retry_exchange: str = "problem-events.retry.exchange"
