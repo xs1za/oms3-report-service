@@ -1,0 +1,1001 @@
+openapi: 3.1.0
+info:
+  title: OMS3 Reporting and Report Problem Events API
+  version: 1.0.0
+  description: |
+    Service-owned OpenAPI fragment for OMS3.
+
+    The `reporting` family is exposed on the public plane and contains report
+    task creation, status, cancellation and download operations. The
+    `report_problem_events` family is exposed on the ops plane and contains
+    problem-event inspection and manual actions.
+
+    Public report-task links are relative and start with `/v1/report-tasks`.
+    Gateway routing and backend prefix rewriting are configured outside this
+    fragment. The local `X-Operational-Role: operations` development mode is
+    not part of the published contract.
+paths:
+  /v1/report-tasks:
+    post:
+      operationId: oms3StartReportTask
+      summary: Start asynchronous report generation
+      description: |
+        Starts an asynchronous report generation task and returns `202 Accepted`
+        with `Location` and `Retry-After` headers. The `Location` header and the
+        `statusUrl` field are relative public paths under `/v1/report-tasks`.
+      x-oms-owner: OMS3
+      x-oms-api-family: reporting
+      x-oms-plane: public
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Repeating the same key returns the existing report task.
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportTaskCreate'
+            examples:
+              shifts:
+                summary: Shifts XLSX report
+                value:
+                  reportType: shifts
+                  filter:
+                    startsAtFrom: 2026-10-01T00:00:00Z
+                    startsAtTo: 2026-10-31T23:59:59Z
+                  format: xlsx
+      responses:
+        '202':
+          description: Report task accepted
+          headers:
+            Location:
+              description: Public status path of the accepted report task.
+              schema:
+                type: string
+                example: /v1/report-tasks/tsk_123
+            Retry-After:
+              description: Recommended delay before the next status request, in seconds.
+              schema:
+                type: integer
+                minimum: 1
+                example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportTaskAccepted'
+              examples:
+                accepted:
+                  summary: Accepted report task
+                  value:
+                    taskId: tsk_123
+                    status: queued
+                    statusUrl: /v1/report-tasks/tsk_123
+                    createdAt: '2026-09-12T03:50:00Z'
+        '400':
+          $ref: '#/components/responses/Oms3BadRequest'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/report-tasks/{taskId}:
+    get:
+      operationId: oms3GetReportTaskStatus
+      summary: Get report task status
+      description: |
+        Returns the current state of an asynchronous report generation task.
+        A completed task contains `result.downloadUrl` as a relative public path
+        under `/v1/report-tasks`.
+      x-oms-owner: OMS3
+      x-oms-api-family: reporting
+      x-oms-plane: public
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Report task state
+          headers:
+            Retry-After:
+              description: Recommended delay before the next status request, in seconds.
+              schema:
+                type: integer
+                minimum: 1
+                example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportTask'
+              examples:
+                queued:
+                  summary: Task is queued
+                  value:
+                    taskId: tsk_123
+                    status: queued
+                    progress: 0
+                    statusUrl: /v1/report-tasks/tsk_123
+                    createdAt: '2026-09-12T03:50:00Z'
+                    updatedAt: '2026-09-12T03:50:00Z'
+                completed:
+                  summary: Task is completed
+                  value:
+                    taskId: tsk_123
+                    status: completed
+                    progress: 100
+                    statusUrl: /v1/report-tasks/tsk_123
+                    createdAt: '2026-09-12T03:50:00Z'
+                    updatedAt: '2026-09-12T03:51:00Z'
+                    result:
+                      fileName: shifts-tsk_123-20261001-20261031.xlsx
+                      downloadUrl: /v1/report-tasks/tsk_123/download
+                      expiresAt: '2026-11-30T12:00:00Z'
+                      sizeBytes: 4096
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+    delete:
+      operationId: oms3CancelReportTask
+      summary: Cancel report task
+      description: Cancels a queued or running report task.
+      x-oms-owner: OMS3
+      x-oms-api-family: reporting
+      x-oms-plane: public
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '204':
+          description: Report task cancelled
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/report-tasks/{taskId}/download:
+    get:
+      operationId: oms3DownloadReport
+      summary: Download report result
+      description: |
+        Returns the XLSX file for `reportType=shifts` or a temporary download
+        descriptor for generic reports when the task is completed.
+      x-oms-owner: OMS3
+      x-oms-api-family: reporting
+      x-oms-plane: public
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TaskId'
+      responses:
+        '200':
+          description: Report download result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportDownload'
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '410':
+          $ref: '#/components/responses/Oms3Gone'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events:
+    get:
+      operationId: oms3ListReportProblemEvents
+      summary: List OMS3 report problem events
+      description: |
+        Returns problem events registered by the OMS3 report consumer, ordered by
+        first failure time. The response uses cursor pagination; when more items
+        exist, the next cursor is returned in the `X-Next-Cursor` header.
+        Requires a valid OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProblemEventStatus'
+        - name: error_code
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: error_type
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProblemEventErrorType'
+        - name: shift_id
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: event_type
+          in: query
+          required: false
+          schema:
+            type: string
+            example: operations.shift.status_changed
+        - name: updated_since
+          in: query
+          required: false
+          description: Return events updated at or after this timestamp.
+          schema:
+            type: string
+            format: date-time
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque cursor from the previous `X-Next-Cursor` header.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Problem events list
+          headers:
+            X-Next-Cursor:
+              description: Cursor for the next page; absent on the last page.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ProblemEventSummary'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events/{problemEventId}:
+    get:
+      operationId: oms3GetReportProblemEvent
+      summary: Get OMS3 report problem event
+      description: |
+        Returns a problem event card with the original payload and manual action
+        audit history. Requires a valid OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProblemEventId'
+      responses:
+        '200':
+          description: Problem event
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemEvent'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events/{problemEventId}/reprocess:
+    post:
+      operationId: oms3ReprocessReportProblemEvent
+      summary: Reprocess OMS3 report problem event
+      description: |
+        Queues a problem event for manual reprocessing. A comment is mandatory.
+        Requires a valid OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProblemEventId'
+      requestBody:
+        $ref: '#/components/requestBodies/ManualProblemEventAction'
+      responses:
+        '200':
+          description: Problem event queued for reprocessing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemEventSummary'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events/{problemEventId}/ignore:
+    post:
+      operationId: oms3IgnoreReportProblemEvent
+      summary: Ignore OMS3 report problem event
+      description: |
+        Marks a problem event as ignored. A comment is mandatory. Requires a
+        valid OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProblemEventId'
+      requestBody:
+        $ref: '#/components/requestBodies/ManualProblemEventAction'
+      responses:
+        '200':
+          description: Problem event ignored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemEventSummary'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events/{problemEventId}/manual-review:
+    post:
+      operationId: oms3ManualReviewReportProblemEvent
+      summary: Send OMS3 report problem event to manual review
+      description: |
+        Marks a problem event as requiring manual review. A comment is mandatory.
+        Requires a valid OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProblemEventId'
+      requestBody:
+        $ref: '#/components/requestBodies/ManualProblemEventAction'
+      responses:
+        '200':
+          description: Problem event moved to manual review
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemEventSummary'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+  /v1/reports/problem-events/{problemEventId}/dlq:
+    post:
+      operationId: oms3DlqReportProblemEvent
+      summary: Move OMS3 report problem event to DLQ
+      description: |
+        Marks a problem event as DLQ. A comment is mandatory. Requires a valid
+        OMS1 user JWT with an operator role.
+      x-oms-owner: OMS3
+      x-oms-api-family: report_problem_events
+      x-oms-plane: ops
+      x-oms-required-roles:
+        - manager
+        - supervisor
+        - administrator
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/ProblemEventId'
+      requestBody:
+        $ref: '#/components/requestBodies/ManualProblemEventAction'
+      responses:
+        '200':
+          description: Problem event moved to DLQ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemEventSummary'
+        '401':
+          $ref: '#/components/responses/Oms3Unauthorized'
+        '403':
+          $ref: '#/components/responses/Oms3Forbidden'
+        '404':
+          $ref: '#/components/responses/Oms3NotFound'
+        '409':
+          $ref: '#/components/responses/Oms3Conflict'
+        '422':
+          $ref: '#/components/responses/Oms3ValidationError'
+        '500':
+          $ref: '#/components/responses/Oms3InternalServerError'
+        '503':
+          $ref: '#/components/responses/Oms3ServiceUnavailable'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: OMS1 access token validated locally against the OMS1 JWKS.
+  parameters:
+    TaskId:
+      name: taskId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 1
+    ProblemEventId:
+      name: problemEventId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  requestBodies:
+    ManualProblemEventAction:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ManualProblemEventAction'
+          examples:
+            reprocess:
+              summary: Reprocess with a comment
+              value:
+                comment: Root cause is fixed; run processing again.
+            ignore:
+              summary: Ignore with a comment
+              value:
+                comment: Event is no longer relevant after manual review.
+  responses:
+    Oms3BadRequest:
+      description: Request is malformed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3Unauthorized:
+      description: Bearer token is missing, invalid or expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+          examples:
+            invalidToken:
+              value:
+                detail:
+                  code: invalid_token
+                  message: Token is invalid
+    Oms3Forbidden:
+      description: The authenticated user does not have the required operator role
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+          examples:
+            missingRole:
+              value:
+                detail:
+                  code: operator_role_required
+                  message: Operator role is required
+    Oms3NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3Conflict:
+      description: The resource state does not allow the requested operation
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3Gone:
+      description: The report result has expired
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3ValidationError:
+      description: Request validation failed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3InternalServerError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+    Oms3ServiceUnavailable:
+      description: |
+        A required dependency is unavailable. For report routes this includes
+        `auth_keys_unavailable` when no cached JWKS key can be used.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Oms3Error'
+          examples:
+            authKeysUnavailable:
+              value:
+                detail:
+                  code: auth_keys_unavailable
+                  message: Authorization keys are unavailable
+  schemas:
+    Oms3Error:
+      type: object
+      properties:
+        detail:
+          oneOf:
+            - type: string
+            - type: object
+              additionalProperties: false
+              properties:
+                code:
+                  type: string
+                message:
+                  type: string
+    ReportTaskCreate:
+      type: object
+      required:
+        - reportType
+        - format
+      additionalProperties: false
+      properties:
+        reportType:
+          type: string
+          minLength: 1
+          examples:
+            - shifts
+        filter:
+          type: object
+        format:
+          type: string
+          enum:
+            - xlsx
+            - csv
+            - pdf
+    ReportTaskAccepted:
+      type: object
+      required:
+        - taskId
+        - status
+        - statusUrl
+        - createdAt
+      properties:
+        taskId:
+          type: string
+        status:
+          type: string
+          const: queued
+        statusUrl:
+          type: string
+          pattern: ^/v1/report-tasks/
+          examples:
+            - /v1/report-tasks/tsk_123
+        createdAt:
+          type: string
+          format: date-time
+    ReportTask:
+      type: object
+      required:
+        - taskId
+        - status
+        - progress
+        - createdAt
+        - updatedAt
+      properties:
+        taskId:
+          type: string
+        status:
+          type: string
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+            - cancelled
+            - expired
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+        statusUrl:
+          type: string
+          pattern: ^/v1/report-tasks/
+        parameters:
+          type: object
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        result:
+          $ref: '#/components/schemas/ReportResult'
+        error:
+          $ref: '#/components/schemas/ReportError'
+    ReportResult:
+      type:
+        - object
+        - 'null'
+      properties:
+        fileName:
+          type: string
+        downloadUrl:
+          type: string
+          pattern: ^/v1/report-tasks/
+          examples:
+            - /v1/report-tasks/tsk_123/download
+        expiresAt:
+          type: string
+          format: date-time
+        sizeBytes:
+          type: integer
+          minimum: 0
+    ReportError:
+      type:
+        - object
+        - 'null'
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    ReportDownload:
+      type: object
+      required:
+        - downloadUrl
+        - expiresAt
+      properties:
+        downloadUrl:
+          type: string
+          format: uri
+        expiresAt:
+          type: string
+          format: date-time
+    ProblemEventStatus:
+      type: string
+      enum:
+        - pending
+        - retry_scheduled
+        - retrying
+        - resolved
+        - dlq
+        - ignored
+        - manual_review
+    ProblemEventErrorType:
+      type: string
+      enum:
+        - technical
+        - business
+        - contract
+    ProblemEventSummary:
+      type: object
+      required:
+        - id
+        - event_id
+        - event_type
+        - error_type
+        - error_code
+        - error_message
+        - status
+        - attempt_count
+        - max_attempts
+        - first_failed_at
+        - last_failed_at
+        - consumer_service
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        event_id:
+          type: string
+        event_type:
+          type:
+            - string
+            - 'null'
+          example: operations.shift.status_changed
+        schema_version:
+          type:
+            - integer
+            - 'null'
+        correlation_id:
+          type:
+            - string
+            - 'null'
+        producer:
+          type:
+            - string
+            - 'null'
+          example: OMS5
+        source_topic:
+          type:
+            - string
+            - 'null'
+          example: operations.shift.status_changed
+        source_partition:
+          type:
+            - integer
+            - 'null'
+        source_offset:
+          type:
+            - integer
+            - 'null'
+        kafka_key:
+          type:
+            - string
+            - 'null'
+        shift_id:
+          type:
+            - string
+            - 'null'
+        external_store_id:
+          type:
+            - string
+            - 'null'
+        external_client_id:
+          type:
+            - string
+            - 'null'
+        error_type:
+          $ref: '#/components/schemas/ProblemEventErrorType'
+        error_code:
+          type: string
+          example: store_not_found
+        error_message:
+          type: string
+        status:
+          $ref: '#/components/schemas/ProblemEventStatus'
+        attempt_count:
+          type: integer
+          minimum: 0
+        max_attempts:
+          type: integer
+          minimum: 0
+        first_failed_at:
+          type: string
+          format: date-time
+        last_failed_at:
+          type: string
+          format: date-time
+        next_retry_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        last_retry_interval:
+          type:
+            - string
+            - 'null'
+          enum:
+            - 5m
+            - 15m
+            - 1h
+            - null
+        resolved_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        resolved_by:
+          type:
+            - string
+            - 'null'
+        consumer_service:
+          type: string
+          example: OMS3
+        updated_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          minimum: 0
+        processing_generation:
+          type: integer
+          minimum: 0
+        last_manual_action:
+          type:
+            - string
+            - 'null'
+        last_manual_action_by:
+          type:
+            - string
+            - 'null'
+        last_manual_action_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        last_manual_comment:
+          type:
+            - string
+            - 'null'
+        manual_action_status:
+          type:
+            - string
+            - 'null'
+        manual_action_result:
+          type:
+            - string
+            - 'null'
+        manual_action_stalled:
+          type: boolean
+        processing_started_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        processing_worker_id:
+          type:
+            - string
+            - 'null'
+    ProblemActionAudit:
+      type: object
+      required:
+        - action
+        - actor_id
+        - requested_at
+        - status
+      properties:
+        action:
+          type: string
+          enum:
+            - reprocess
+            - ignore
+            - manual_review
+            - dlq
+        actor_id:
+          type: string
+        actor_name:
+          type:
+            - string
+            - 'null'
+        comment:
+          type:
+            - string
+            - 'null'
+        from_status:
+          type:
+            - string
+            - 'null'
+        to_status:
+          type:
+            - string
+            - 'null'
+        requested_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+        result:
+          type:
+            - string
+            - 'null'
+        processing_started_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+        finished_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+    ProblemEvent:
+      allOf:
+        - $ref: '#/components/schemas/ProblemEventSummary'
+        - type: object
+          required:
+            - payload
+            - manual_actions
+          properties:
+            payload:
+              type: object
+              additionalProperties: true
+            manual_actions:
+              type: array
+              items:
+                $ref: '#/components/schemas/ProblemActionAudit'
+    ManualProblemEventAction:
+      type: object
+      required:
+        - comment
+      additionalProperties: false
+      properties:
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 1000

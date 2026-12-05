@@ -1,6 +1,5 @@
 import json
 import logging
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Thread
@@ -18,7 +17,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.auth import verify_user_token
+from app.auth import (
+    OperatorContext,
+    get_operator_context,
+    validate_ops_auth_configuration,
+    verify_user_token,
+)
 from app.healthcheck.router import router as healthcheck_router
 from app.kafka import consume_events, publish_event
 from app.logging_config import configure_logging
@@ -85,6 +89,7 @@ SHIFT_REPORT_COLUMNS = [
     ("updated_at", "updated_at"),
 ]
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+REPORT_TASK_PUBLIC_PREFIX = "/v1/report-tasks"
 
 
 class ReportTaskCreate(BaseModel):
@@ -107,16 +112,9 @@ class ManualProblemEventAction(BaseModel):
     comment: str | None = None
 
 
-@dataclass(frozen=True)
-class OperatorContext:
-    actor_id: str
-    actor_name: str | None
-
-
-def get_operator_context(x_operational_role: Annotated[str | None, Header()] = None) -> OperatorContext:
-    if x_operational_role != "operations":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Operations role is required")
-    return OperatorContext(actor_id="operations", actor_name=None)
+def report_task_links(task_id: str) -> dict[str, str]:
+    status_url = f"{REPORT_TASK_PUBLIC_PREFIX}/{task_id}"
+    return {"statusUrl": status_url, "downloadUrl": f"{status_url}/download"}
 
 
 def get_request_trace_id(traceparent: Annotated[str | None, Header()] = None) -> str:
@@ -265,9 +263,10 @@ def build_shifts_report(task: dict) -> None:
     file_path = report_storage_dir() / file_name
     build_xlsx(rows, file_path)
     completed_at = utcnow()
+    links = report_task_links(task["id"])
     result = {
         "fileName": file_name,
-        "downloadUrl": f"/api/v1/report-tasks/{task['id']}/download",
+        "downloadUrl": links["downloadUrl"],
         "expiresAt": completed_at + timedelta(days=30),
         "filePath": str(file_path),
         "sizeBytes": file_path.stat().st_size,
@@ -367,6 +366,7 @@ def start_shift_status_consumer() -> None:
 
 @app.on_event("startup")
 def start_consumers() -> None:
+    validate_ops_auth_configuration()
     report_task_storage.migrate()
     problem_event_store.migrate()
     Thread(target=start_shift_status_consumer, daemon=True).start()
@@ -471,9 +471,14 @@ def dlq_problem_event(
 def serialize_task(task: dict) -> dict:
     internal = {"idempotencyKey", "workerId", "leaseUntil"}
     payload = {key: value for key, value in task.items() if key not in internal and key != "parameters"}
+    links = report_task_links(str(payload.get("taskId") or payload.get("id")))
+    payload["statusUrl"] = links["statusUrl"]
     result = payload.get("result")
     if isinstance(result, dict):
-        payload["result"] = {key: value for key, value in result.items() if key != "filePath"}
+        result = {key: value for key, value in result.items() if key != "filePath"}
+        if "downloadUrl" in result:
+            result["downloadUrl"] = links["downloadUrl"]
+        payload["result"] = result
     payload["parameters"] = task["parameters"]
     return payload
 
@@ -494,6 +499,7 @@ def refresh_task_status(task: dict) -> dict:
     else:
         report_id = task["reportId"] or f"rpt_{uuid4().hex[:12]}"
         completed_at = utcnow()
+        links = report_task_links(task["id"])
         updated = report_task_storage.update(
             task["id"],
             {
@@ -503,7 +509,7 @@ def refresh_task_status(task: dict) -> dict:
                 "completedAt": completed_at,
                 "result": {
                     "fileName": f"{task['parameters']['reportType']}-{task['id']}.{task['parameters']['format']}",
-                    "downloadUrl": f"/api/v1/report-tasks/{task['id']}/download",
+                    "downloadUrl": links["downloadUrl"],
                     "expiresAt": completed_at + timedelta(hours=1),
                 },
             },
@@ -523,6 +529,7 @@ def start_report_generation(
     starts_at_from, starts_at_to = validate_shifts_report_request(payload)
     task_id = f"tsk_{uuid4().hex[:12]}"
     now = utcnow()
+    links = report_task_links(task_id)
     parameters = payload.model_dump(by_alias=True)
     if payload.report_type == "shifts":
         parameters["filter"]["startsAtFrom"] = utc_iso(starts_at_from)
@@ -532,7 +539,7 @@ def start_report_generation(
         "taskId": task_id,
         "status": "queued",
         "progress": 0,
-        "statusUrl": f"/api/v1/report-tasks/{task_id}",
+        "statusUrl": links["statusUrl"],
         "createdAt": now,
         "updatedAt": now,
         "startedAt": None,
@@ -544,7 +551,8 @@ def start_report_generation(
         "error": None,
     }
     stored_task, created = report_task_storage.create_or_get(task, idempotency_key)
-    response.headers["Location"] = stored_task["statusUrl"]
+    response_links = report_task_links(stored_task["id"])
+    response.headers["Location"] = response_links["statusUrl"]
     response.headers["Retry-After"] = "5"
     if created:
         event = {"task_id": task_id, "status": "queued", "request": task["parameters"], "created_at": now}
@@ -552,7 +560,7 @@ def start_report_generation(
         logger.info("Created report task", extra={"task_id": task_id, "reportType": task["parameters"].get("reportType")})
         if payload.report_type == "shifts":
             Thread(target=process_report_task, args=(task_id,), daemon=True).start()
-    return {"taskId": stored_task["id"], "status": stored_task["status"], "statusUrl": stored_task["statusUrl"], "createdAt": stored_task["createdAt"]}
+    return {"taskId": stored_task["id"], "status": stored_task["status"], "statusUrl": response_links["statusUrl"], "createdAt": stored_task["createdAt"]}
 
 
 @app.get("/api/v1/report-tasks/{task_id}")

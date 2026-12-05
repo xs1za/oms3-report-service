@@ -9,6 +9,9 @@ data:
   KAFKA_BOOTSTRAP_SERVERS: kafka.oms.svc.cluster.local:9092
   KAFKA_SHIFT_STATUS_GROUP_ID: oms3.shift-status-cache
   OMS1_AUTH_BASE_URL: http://oms1.oms.svc.cluster.local
+  OMS1_JWKS_URL: http://oms1.oms.svc.cluster.local/.well-known/jwks.json
+  APP_ENV: local
+  OPS_AUTH_MODE: local_header
   OMS5_INTERNAL_BASE_URL: http://oms5.oms.svc.cluster.local
   SERVICE_CLIENT_ID: OMS3
   RABBITMQ_URL: amqp://oms:oms@rabbitmq.oms.svc.cluster.local:5672/%2F
