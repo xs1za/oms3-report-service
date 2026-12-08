@@ -204,11 +204,15 @@ HTTP/1.1 204 No Content
 - `report.requested` - создан запрос на построение отчета.
 - `report.cancelled` - задача отчета отменена.
 
+Consumer-ов у `report.requested` и `report.cancelled` сейчас нет.
+
 Consumer:
 
 - `operations.shift.status_changed` - изменение статуса смены; `OMS3` помечает report cache по `shift_id` как stale и обеспечивает идемпотентность по `event_id`.
 
 Ошибки обработки `operations.shift.status_changed` сохраняются в `problem_events`. Технические ошибки проходят RabbitMQ DLX/TTL retry: 5 минут, 15 минут, 1 час. После неуспешной попытки через 1 час событие переходит в `manual_review`. Бизнес-ошибки переходят в `pending`, ошибки контракта - в `dlq`.
+
+Problem events OMS3 публикует audit-события в `oms.audit.v1` через `audit_outbox`; consumer `platform.oms-audit` индексирует их в OpenSearch, невалидные сообщения уходят в `oms.audit.v1.dlq`. Подробности: `platform/docs/AUDIT_PIPELINE.md`.
 
 ## Problem events API
 
@@ -296,11 +300,7 @@ docker run -d --rm `
 http://localhost:8088
 ```
 
-Через Gateway сервис доступен без port-forward. Встроенный Swagger UI OMS3:
-
-```text
-http://oms.local/oms3/docs
-```
+Через Gateway доступны API и операционный health endpoint `http://ops.oms.test/oms3/health`. Встроенный Swagger UI через Gateway не публикуется; для него используйте port-forward из раздела Kubernetes.
 
 ## Docker
 
