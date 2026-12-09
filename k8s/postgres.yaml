@@ -19,6 +19,8 @@ metadata:
   name: oms3-postgres
   namespace: oms
 spec:
+  strategy:
+    type: Recreate
   replicas: 1
   selector:
     matchLabels:
