@@ -223,6 +223,8 @@ Problem events OMS3 публикует audit-события в `oms.audit.v1` ч
 
 При `APP_ENV`, отличном от `local`, запуск с `OPS_AUTH_MODE=local_header` завершается configuration error.
 
+На dev- и production-стендах используется `OPS_AUTH_MODE=oms1_jwt`. `local_header` применяется только в локальных тестах.
+
 Внутренние backend paths:
 
 ```http
