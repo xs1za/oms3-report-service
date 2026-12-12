@@ -11,7 +11,7 @@ data:
   OMS1_AUTH_BASE_URL: http://oms1.oms.svc.cluster.local
   OMS1_JWKS_URL: http://oms1.oms.svc.cluster.local/.well-known/jwks.json
   APP_ENV: local
-  OPS_AUTH_MODE: local_header
+  OPS_AUTH_MODE: oms1_jwt
   OMS5_INTERNAL_BASE_URL: http://oms5.oms.svc.cluster.local
   SERVICE_CLIENT_ID: OMS3
   RABBITMQ_URL: amqp://oms:oms@rabbitmq.oms.svc.cluster.local:5672/%2F

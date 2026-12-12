@@ -217,6 +217,10 @@ class OperatorAuthTest(JwtTestCase):
         with patch.object(settings, "app_env", "production"), patch.object(settings, "ops_auth_mode", "oms1_jwt"):
             validate_ops_auth_configuration()
 
+    def test_local_environment_allows_jwt_configuration(self):
+        with patch.object(settings, "app_env", "local"), patch.object(settings, "ops_auth_mode", "oms1_jwt"):
+            validate_ops_auth_configuration()
+
     def test_local_header_mode_accepts_operations_role(self):
         with patch.object(settings, "app_env", "local"), patch.object(settings, "ops_auth_mode", "local_header"):
             operator = get_operator_context(None, "operations")
