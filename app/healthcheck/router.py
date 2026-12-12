@@ -5,6 +5,7 @@ from fastapi import APIRouter, status
 from fastapi.responses import JSONResponse
 
 from app.settings import settings
+from app.kafka import consumer_ready
 from app.report_task_storage import report_task_storage
 
 router = APIRouter(prefix="/health", tags=["healthcheck"])
@@ -41,6 +42,7 @@ def live() -> dict:
 def ready() -> JSONResponse:
     checks = {
         "kafka": check_tcp_endpoint(settings.kafka_bootstrap_servers),
+        "kafka_consumer": {"status": "ok" if consumer_ready() else "failed"},
         "postgres": _check_postgres(),
     }
     ready_status = "ok" if all(check["status"] == "ok" for check in checks.values()) else "failed"
