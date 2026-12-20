@@ -87,6 +87,13 @@ SHIFT_REPORT_COLUMNS = [
     ("failure_reason", "failure_reason"),
     ("created_at", "created_at"),
     ("updated_at", "updated_at"),
+    ("assigned_person_id", "assigned_person_id"),
+    ("assigned_display_name", "assigned_display_name"),
+    ("payable_id", "payable_id"),
+    ("payable_amount", "payable_amount"),
+    ("payable_currency", "payable_currency"),
+    ("payable_status", "payable_status"),
+    ("payable_reason", "payable_reason"),
 ]
 XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 REPORT_TASK_PUBLIC_PREFIX = "/v1/report-tasks"
