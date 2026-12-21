@@ -91,7 +91,33 @@ Idempotency-Key: <uuid>
 - период не должен превышать 366 календарных дней;
 - формат строго `xlsx`;
 - источник данных - `GET /internal/shifts` в OMS5;
-- готовый XLSX хранится 30 дней.
+- готовый XLSX хранится 30 дней;
+- смены выгружаются без фильтрации по `failure_reason` и `payable_status`.
+
+Колонки XLSX `shifts`:
+
+| Колонка | Источник в `GET /internal/shifts` OMS5 |
+| --- | --- |
+| `shift_id` | `id` |
+| `client_id` | `client_id` |
+| `starts_at` | `starts_at` |
+| `ends_at` | `ends_at` |
+| `status` | `status` |
+| `location` | `location` |
+| `assigned_performer_id` | `assigned_performer_id` |
+| `close_reason` | `close_reason` |
+| `failure_reason` | `failure_reason` |
+| `created_at` | `created_at` |
+| `updated_at` | `updated_at` |
+| `assigned_person_id` | `assigned_person_id` |
+| `assigned_display_name` | `assigned_display_name` |
+| `payable_id` | `payable_id` |
+| `payable_amount` | `payable_amount` |
+| `payable_currency` | `payable_currency` |
+| `payable_status` | `payable_status` |
+| `payable_reason` | `payable_reason` |
+
+Первые 11 колонок и их порядок не меняются, колонки исполнителя и `performer_payables` добавляются после `updated_at`. OMS3 выводит значения из ответа OMS5 без пересчета суммы и без обращения к базе OMS5. Если OMS5 не вернул новые поля или payable отсутствует, смена остается в отчете, а новые ячейки пустые. Смены с `failure_reason=client_timesheet_missing` и `payable_status=owed` попадают в отчет с `assigned_person_id`, ФИО исполнителя, суммой, валютой и причиной выплаты.
 
 Ответ `202 Accepted`:
 
