@@ -192,6 +192,27 @@ class ShiftReportPayablesTest(unittest.TestCase):
                 payable_reason="shift_cancelled",
             ),
             shift(
+                id="shift-client-rejected",
+                assigned_performer_id="performer-5",
+                close_reason="failed",
+                failure_reason="client_rejected",
+                assigned_person_id="person-5",
+                assigned_display_name="Кузнецов Дмитрий Викторович",
+                payable_id="payable-5",
+                payable_amount="6500.00",
+                payable_currency="RUB",
+                payable_status="cancelled",
+                payable_reason="shift_completed",
+            ),
+            shift(
+                id="shift-timesheet-invalid",
+                assigned_performer_id="performer-6",
+                close_reason="failed",
+                failure_reason="timesheet_invalid",
+                assigned_person_id="person-6",
+                assigned_display_name="Попова Елена Игоревна",
+            ),
+            shift(
                 id="shift-without-payable",
                 status="A30_CHOICE",
                 assigned_performer_id=None,
@@ -252,6 +273,25 @@ class ShiftReportPayablesTest(unittest.TestCase):
         self.assertEqual(cancelled["status"], "cancelled")
         self.assertEqual(cancelled["payable_status"], "cancelled")
         self.assertEqual(cancelled["payable_amount"], "5000.00")
+
+        client_rejected = dict(zip([header for header, _ in EXPECTED_COLUMNS], by_shift_id["shift-client-rejected"]))
+        self.assertEqual(client_rejected["failure_reason"], "client_rejected")
+        self.assertEqual(client_rejected["assigned_performer_id"], "performer-5")
+        self.assertEqual(client_rejected["assigned_person_id"], "person-5")
+        self.assertEqual(client_rejected["assigned_display_name"], "Кузнецов Дмитрий Викторович")
+        self.assertEqual(client_rejected["payable_id"], "payable-5")
+        self.assertEqual(client_rejected["payable_amount"], "6500.00")
+        self.assertEqual(client_rejected["payable_currency"], "RUB")
+        self.assertEqual(client_rejected["payable_status"], "cancelled")
+        self.assertEqual(client_rejected["payable_reason"], "shift_completed")
+
+        timesheet_invalid = dict(zip([header for header, _ in EXPECTED_COLUMNS], by_shift_id["shift-timesheet-invalid"]))
+        self.assertEqual(timesheet_invalid["failure_reason"], "timesheet_invalid")
+        self.assertEqual(timesheet_invalid["assigned_performer_id"], "performer-6")
+        self.assertEqual(timesheet_invalid["assigned_person_id"], "person-6")
+        self.assertEqual(timesheet_invalid["assigned_display_name"], "Попова Елена Игоревна")
+        for header in ("payable_id", "payable_amount", "payable_currency", "payable_status", "payable_reason"):
+            self.assertEqual(timesheet_invalid[header], "")
 
         for shift_id in ("shift-without-payable", "shift-legacy-response"):
             with self.subTest(shift_id=shift_id):
